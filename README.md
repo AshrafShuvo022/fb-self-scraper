@@ -2,7 +2,8 @@
 
 > **Docs:** this README = how to use it · [`MECHANISMS.md`](MECHANISMS.md) = how Facebook
 > delivers data and how every technique works · [`KNOWLEDGE.md`](KNOWLEDGE.md) = what we
-> tried, what happened, and the caveats.
+> tried, what happened, and the caveats · [`SCALE_PROVIDERS.md`](SCALE_PROVIDERS.md) = how
+> commercial scrapers reach 100+ profiles/minute and why they fail on login-gated profiles.
 
 A small, **read-only**, cookie-based scraper for **your own** Facebook profile timeline.
 Built as a learning project to see how "browser view", Selenium-style automation, and
