@@ -1,0 +1,14 @@
+# NEVER commit your session cookies — they are equivalent to your password.
+cookies.json
+cookies.txt
+*.cookies.json
+
+# scraped data is personal (yours and other people's) — keep it local
+output/
+output_*/
+output*/
+
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

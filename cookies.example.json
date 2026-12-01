@@ -1,0 +1,32 @@
+[
+  {
+    "domain": ".facebook.com",
+    "name": "c_user",
+    "value": "100012345678901",
+    "path": "/",
+    "expirationDate": 1800000000,
+    "httpOnly": false,
+    "secure": true,
+    "sameSite": "no_restriction"
+  },
+  {
+    "domain": ".facebook.com",
+    "name": "xs",
+    "value": "REPLACE_WITH_YOUR_XS_COOKIE_VALUE",
+    "path": "/",
+    "expirationDate": 1800000000,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "no_restriction"
+  },
+  {
+    "domain": ".facebook.com",
+    "name": "datr",
+    "value": "REPLACE_WITH_YOUR_DATR_COOKIE_VALUE",
+    "path": "/",
+    "expirationDate": 1800000000,
+    "httpOnly": true,
+    "secure": true,
+    "sameSite": "no_restriction"
+  }
+]
