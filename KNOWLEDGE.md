@@ -139,3 +139,57 @@ texts; the rest matched inflected forms, the hashtag form, or text inside images
   Faster and lighter, but breaks whenever `doc_id`s rotate; see `MECHANISMS.md` §9.
 * **"All comments" ordering** and **reply threads**.
 * **Reel comments** (different panel/queries).
+
+---
+
+## 7. Keeping it working: stale cookies vs parser drift (Dec 2026)
+
+Two failures both look like "0 posts" but have opposite fixes. Learned the hard way
+investigating two gated profiles that read as unavailable, then came back fine.
+
+### The stale-cookie trap
+An exported session **ages out independently of the cookie's own expiry date** (`xs`/`c_user`
+say ~364 days, but the live session rotates in days). The nasty part: a stale session **still
+works on public pages** (`zuck`) while serving the **"This content isn't available"** page on
+gated profiles — so a passing public check does *not* prove your session is healthy.
+
+* **Signature:** public target → posts; a profile you *can* see in your own browser →
+  `count 0`, `graphql_responses_seen 0`, `source dom`. (0 responses = Facebook served no
+  timeline at all, i.e. the unavailable interstitial — see `last_view.png`.)
+* **Proven:** an 8-day-old `cookies.json` failed on `bhajan.sarker.9` / `Mohammadsaifur.chowdhury`
+  but pulled `zuck` fine; a fresh re-export from the *same account* (`c_user` unchanged) returned
+  10 posts each. It was never a permission or account-mismatch issue — just session age.
+* **Fix / habit:** treat cookies as **"fresh per run," not "valid for N days."** Re-export right
+  before a batch. curl / direct-HTTP replay does **not** help — it replays the *same* session and
+  hits the *same* authorization decision; it's a speed trick, not an access one.
+
+### Parser drift (the other 0-posts cause)
+Facebook reshapes the timeline GraphQL JSON every few months. Then responses *do* arrive but the
+parser misses them.
+
+* **Signature:** `count 0` **but** `graphql_responses_seen > 0`, `source dom`. (Data came, parse
+  failed — the opposite of the stale-cookie signature.)
+* **Fix:** the brittle key-names are centralised in `fb_scraper.STORY_KEYS` (the gate +
+  engagement renderer — the spots that actually drift). `--dump-graphql`, open a
+  `…TimelineFeedRefetch…` file, find a `"__typename":"Story"` node, update the one renamed value.
+  `_walk`/`_find` absorb nesting changes, so only *names* need touching.
+
+### The maintenance loop (detect → diagnose → fix → verify)
+* **`fb_healthcheck.py`** — pre-flight canary. Runs an offline parser test + a public control +
+  a gated target and prints one verdict: `HEALTHY` / `STALE COOKIES` / `PARSER DRIFT` /
+  `SESSION DEAD` (exit 1 on any problem, so it drops into cron/CI).
+  Run: `python fb_healthcheck.py --gated <a profile you can see>`.
+* **`tests/test_extract.py` + `tests/fixtures/timeline_sample.json`** — a real captured response
+  frozen as a golden fixture; parses offline in seconds. Green = parser matches the current
+  shape; re-capture every few months (see `tests/fixtures/README.md`) and it fails the instant
+  the shape drifts.
+* **What can't be scripted:** the final fix. A machine can detect a renamed key but can't *know*
+  the new name means "post body" — that's a one-line human (or LLM) edit to `STORY_KEYS`,
+  verified by re-running the test.
+
+### No-cookie reader (`fb_public_reader.py`) — the inverse safety profile
+No secret, no session, no account to burn — nothing to keep "fresh." Its only disciplines are
+**request rate** (IP-based throttling is the one pushback; keep `--delay ≥ 1 s`, don't parallelise
+hard from one IP), **parsing drift** (shares `extract_stories`, so the same fixture test covers it),
+and a **plain User-Agent** (never put an identifying email in headers). Default to it for public
+pages; fall back to the cookie tool only when it returns `WALLED`.

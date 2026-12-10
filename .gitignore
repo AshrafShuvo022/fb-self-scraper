@@ -2,6 +2,9 @@
 cookies.json
 cookies.txt
 *.cookies.json
+# backups the tools make when re-writing cookies (clipboard import / re-export)
+cookies.json.bak
+cookies*.bak
 
 # scraped data is personal (yours and other people's) — keep it local
 output/

@@ -284,21 +284,44 @@ def attachment_record(node: dict, media: dict) -> dict:
     }
 
 
+# ──────────────────────────────────────────────────────────────────────────────────────
+# PARSER-DRIFT CONTROL PANEL
+# ──────────────────────────────────────────────────────────────────────────────────────
+# Facebook reshapes the timeline GraphQL JSON every few months. When it does, the scraper
+# silently returns 0 posts via GraphQL and falls back to DOM. These are the key names most
+# prone to being renamed — the gate that identifies a post, and the engagement block. If
+# `tests/test_extract.py` goes red (or a run shows `source: dom` on a profile you can see),
+# dump the new JSON (`--dump-graphql`), find a `"__typename":"Story"` node, and update the
+# ONE renamed value below. Nesting changes don't matter — `_walk`/`_find` handle those; only
+# these string *names* do. (Text, timestamp and attachment paths use multi-key fallbacks and
+# rarely need touching, so they're not centralised here.)
+STORY_KEYS = {
+    "typename": "Story",                                     # d["__typename"] marking a post
+    "post_id": "post_id",                                    # d[...] — the post's id
+    "sections": "comet_sections",                            # d[...] — the per-post render tree
+    "content": "content",                                    # comet_sections[...] — body section
+    "story": "story",                                        # content[...] — the story object
+    "feedback_renderer": "comet_ufi_summary_and_actions_renderer",  # wraps reaction/comment/share counts
+}
+
+
 def extract_stories(body: str) -> list[dict]:
     """Pull post records out of one GraphQL response body."""
     out: list[dict] = []
     seen: set[str] = set()
     for obj in _json_lines(body):
         for d in _walk(obj):
-            if d.get("__typename") != "Story" or not d.get("post_id") or "comet_sections" not in d:
+            if (d.get("__typename") != STORY_KEYS["typename"]
+                    or not d.get(STORY_KEYS["post_id"])
+                    or STORY_KEYS["sections"] not in d):
                 continue
-            pid = str(d["post_id"])
+            pid = str(d[STORY_KEYS["post_id"]])
             if pid in seen:
                 continue
             seen.add(pid)
 
-            cs = d.get("comet_sections") or {}
-            content = (cs.get("content") or {}).get("story") or {}
+            cs = d.get(STORY_KEYS["sections"]) or {}
+            content = (cs.get(STORY_KEYS["content"]) or {}).get(STORY_KEYS["story"]) or {}
 
             # text
             msg = content.get("message")
@@ -319,7 +342,7 @@ def extract_stories(body: str) -> list[dict]:
             url = url or d.get("url") or f"{FB}/{pid}"
 
             # engagement
-            fb_block = _find(cs.get("feedback") or d, "comet_ufi_summary_and_actions_renderer")
+            fb_block = _find(cs.get("feedback") or d, STORY_KEYS["feedback_renderer"])
             fbk = fb_block.get("feedback") if isinstance(fb_block, dict) else None
             fbk = fbk if isinstance(fbk, dict) else {}
             reactions = _count(fbk.get("reaction_count"))
