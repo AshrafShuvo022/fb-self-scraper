@@ -47,3 +47,34 @@ python fb_public_reader.py --input pages.txt        # one name/URL per line
 
 Output: `output_public/public_posts.{json,csv}` with a per-profile status block
 (`walled`, `posts`, `title`) and the flattened posts.
+
+## Safe scaling (no cookies, single IP)
+
+Because there is no account and no cookies here, the **only** thing Facebook can push back on
+is your **IP**. So throughput is capped by IP tolerance, not by the tool. Scaling is therefore
+"polite concurrency with adaptive backoff", never proxy rotation (rotating IPs to dodge the
+limit is the boundary this tool does not cross — see `SCALE_PROVIDERS.md` §4).
+
+```bash
+# sweet spot: ~120–180 profiles/min from one IP
+python fb_public_reader.py --input pages.txt --workers 4 --rps 3
+
+# cautious / unattended
+python fb_public_reader.py --input pages.txt --workers 2 --rps 1.5
+```
+
+| Flag | Meaning |
+|---|---|
+| `--rps` | **Global** requests/sec across ALL workers — the real safety dial (default 2.0). |
+| `--workers` | Concurrent in-flight fetches (default 1 = sequential). Set ≈ `ceil(rps)`; 4–8 is the ceiling. |
+| `--jitter` | Extra random 0..J s per request so timing isn't robotic (default 0.3). |
+| `--retries` | Per-profile retries on throttle/5xx with exponential backoff (default 3). |
+| `--max-throttles` | Circuit breaker: stop the whole run after this many throttle hits (default 8). |
+
+**`--rps` is the ceiling.** 2 rps ≈ 120/min *maximum* no matter how many workers; workers only
+help you *reach* the cap by hiding network latency. The reader is **adaptive**: on a throttle
+signal (HTTP 429/503, or a captcha/checkpoint page) it retries with backoff, **halves its own
+rate**, and after `--max-throttles` hits it **stops** rather than hammering a blocked IP. So
+setting it too high fails safe (slows/stops), it doesn't burn anything. Each line prints the
+current `~N req/s`, and the summary prints effective `profiles/min`; watch for `throttled` in
+the summary and dial `--rps` down if you see it.
