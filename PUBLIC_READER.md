@@ -78,3 +78,24 @@ rate**, and after `--max-throttles` hits it **stops** rather than hammering a bl
 setting it too high fails safe (slows/stops), it doesn't burn anything. Each line prints the
 current `~N req/s`, and the summary prints effective `profiles/min`; watch for `throttled` in
 the summary and dial `--rps` down if you see it.
+
+### `--proxy` — hide your own IP (single egress, not rotation)
+
+To keep your **home IP** out of the requests, route everything through **one** proxy:
+
+```bash
+python fb_public_reader.py --input pages.txt --proxy http://user:pass@gate.example.com:7000
+python fb_public_reader.py RealMadrid --proxy socks5://127.0.0.1:1080   # a local VPN/tunnel
+```
+
+This is a **single egress**: every worker shares the one proxy IP, so Facebook still sees one
+client and the rate limiter + backoff still apply. It is **not** IP rotation — use a VPN, a
+datacenter/static-ISP proxy, or a **sticky** (session-pinned) residential endpoint that holds a
+single IP, *not* a rotating pool. For plain IP privacy a VPN or datacenter proxy is cheaper and
+cleaner than residential (which borrows a real person's connection you don't need here).
+
+On start-up it runs a **leak check**: it prints your direct IP vs. the IP seen through the
+proxy and **aborts if they're equal or the proxy is unreachable** — it will never silently fall
+back to your real IP. Note: scaling throughput and hiding your IP are different goals — one
+egress gives you the same safe ~120–180/min ceiling, just from a protected IP. Rotating IPs to
+exceed that ceiling is deliberately not supported (see `SCALE_PROVIDERS.md` §4 / `KNOWLEDGE.md` §8).

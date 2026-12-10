@@ -144,14 +144,33 @@ class RateLimiter:
 
 _thread_local = threading.local()
 
+# One egress for the whole run, set in main() from --proxy. This is a SINGLE proxy (VPN /
+# datacenter / static-ISP, or a Decodo *sticky* session that holds one IP) used to keep your own
+# home IP out of the requests. It is deliberately NOT a rotating pool: every worker shares this
+# one egress, so Facebook still sees a single client and the rate limiter + backoff still apply.
+_PROXIES: "dict[str, str] | None" = None
+
 
 def _session() -> requests.Session:
     """One pooled Session per worker thread (requests.Session isn't fully thread-safe)."""
     s = getattr(_thread_local, "session", None)
     if s is None:
         s = requests.Session()
+        if _PROXIES:
+            s.proxies.update(_PROXIES)
         _thread_local.session = s
     return s
+
+
+def egress_ip(proxies: "dict[str, str] | None", timeout: float = 10.0) -> str:
+    """Return the public IP a request would exit from (through `proxies` if given). Used to
+    confirm a proxy actually hides your real IP. Returns '?' if the check can't be reached."""
+    try:
+        r = requests.get("https://api.ipify.org", params={"format": "text"},
+                         proxies=proxies, timeout=timeout)
+        return r.text.strip() if r.status_code == 200 else f"? (HTTP {r.status_code})"
+    except requests.RequestException as e:
+        return f"? ({type(e).__name__})"
 
 
 def read_public(session: requests.Session, name: str, max_posts: int, timeout: float,
@@ -267,7 +286,30 @@ def main() -> None:
     ap.add_argument("--retries", type=int, default=3, help="retries per profile on throttle/5xx (default 3)")
     ap.add_argument("--max-throttles", type=int, default=8,
                     help="stop the whole run after this many throttle hits (circuit breaker, default 8)")
+    # --- privacy: one egress to keep your OWN ip out of the requests (NOT a rotating pool) ---
+    ap.add_argument("--proxy", metavar="URL",
+                    help="route ALL requests through one proxy to hide your home IP, e.g. "
+                         "http://user:pass@gate.example.com:7000 or socks5://127.0.0.1:1080 . "
+                         "Use a VPN / datacenter / STATIC (sticky) proxy — one held IP. This is a "
+                         "single egress, not IP rotation.")
     args = ap.parse_args()
+
+    global _PROXIES
+    if args.proxy:
+        _PROXIES = {"http": args.proxy, "https": args.proxy}
+        # Verify the proxy actually hides your real IP before sending anything to Facebook.
+        real = egress_ip(None)
+        via = egress_ip(_PROXIES)
+        safe = via not in ("?",) and not via.startswith("?") and via != real
+        print(f"Proxy egress check: direct IP {real}  →  via proxy {via}", flush=True)
+        if via.startswith("?"):
+            sys.exit(f"Proxy not reachable ({via}). Fix --proxy before running; refusing to fall "
+                     f"back to your real IP silently.")
+        if via == real:
+            sys.exit("Proxy did NOT change your IP — your real IP would be exposed. Aborting. "
+                     "Check the proxy URL/credentials.")
+        print(f"  ✓ your home IP is hidden behind {via}. Rate limiting still applies to this egress.",
+              flush=True)
 
     names = list(args.names)
     if args.input:
@@ -313,6 +355,8 @@ def main() -> None:
     if workers == 1:
         # sequential path — unchanged behaviour, still gets retries/limiter=None
         results_session = requests.Session()
+        if _PROXIES:
+            results_session.proxies.update(_PROXIES)
         for i, name in enumerate(names):
             _, r = work(i, name)
             results[i] = r
