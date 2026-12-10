@@ -193,3 +193,30 @@ No secret, no session, no account to burn — nothing to keep "fresh." Its only 
 hard from one IP), **parsing drift** (shares `extract_stories`, so the same fixture test covers it),
 and a **plain User-Agent** (never put an identifying email in headers). Default to it for public
 pages; fall back to the cookie tool only when it returns `WALLED`.
+
+---
+
+## 8. Safe scaling ≠ proxy pools (Dec 2026)
+
+Scaling the **no-cookie** reader (`fb_public_reader.py --workers N --rps R`) safely, and where
+"safe" ends.
+
+* **The ceiling is your IP, not your CPU.** Logged out, the only thing Facebook can push back
+  on is the requesting IP. The reader is ~0.3–1 s per public profile; in theory 8 workers ≈
+  900/min, but one IP gets throttled long before that. Realistic safe sustained rate from a
+  single residential IP: **~120–180 profiles/min**.
+* **`--rps` is the real dial, `--workers` just hides latency.** A global `RateLimiter` caps
+  requests/sec across *all* workers, so `--rps 2` ≈ 120/min max regardless of worker count.
+  Set `--workers ≈ ceil(rps)`. Sweet spot: `--rps 2–3 --workers 4`.
+* **Adaptive + fail-safe.** On a throttle signature (HTTP 429/503, or a captcha/checkpoint
+  page returned with HTTP 200 — the sneaky one) it retries with exponential backoff, **halves
+  its own rate**, and a **circuit breaker** stops the whole run after `--max-throttles` hits.
+  Overshooting the rate therefore *slows or stops* the run; it can't burn anything, because no
+  account is involved.
+* **The boundary we did NOT cross: proxy / IP rotation.** The only way past one IP's ceiling is
+  spreading requests over many IPs (residential proxy pools). That's deliberate circumvention
+  of Facebook's rate controls — the brittle, commercial-operator route (`SCALE_PROVIDERS.md`
+  §4), not a "safe" one. The tool has no proxy support by design.
+* **If you genuinely need more throughput than one IP allows,** the honest answer is a
+  sanctioned bulk route — **Meta Content Library & API** for public-content research — or
+  spreading the work across *time*, not across rented IPs.
